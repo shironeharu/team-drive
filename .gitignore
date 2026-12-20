@@ -1,0 +1,12 @@
+*.secret.json
+oauth-client*.json
+client_secret*.json
+credentials*.json
+token*.json
+*.pem
+*.key
+.dev.vars*
+.env*
+.wrangler/
+node_modules/
+__pycache__/

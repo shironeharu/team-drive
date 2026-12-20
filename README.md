@@ -1,2 +1,117 @@
-# team-drive
-Google Drive와 Cloudflare Workers를 사용하는 2인용 한국어 파일 공유 웹앱
+# Team Drive — 2인용 임시 웹하드
+
+[웹사이트 열기](https://shironeharu.github.io/team-drive/) · [배포 설정](https://github.com/shironeharu/team-drive/settings/pages)
+
+두 사람이 공용 비밀번호로 Google Drive의 `TEAM_STORAGE` 폴더에 파일을 올리고 받는 웹앱입니다. GitHub에는 웹 화면과 소스 코드만 올립니다. Cloudflare Worker가 인증과 전송을 처리하고, 실제 파일은 Google Drive에 저장합니다.
+
+**처음 접속하면 준비 중 화면이 보입니다.** Google OAuth를 설정한 뒤 Worker를 배포하고, Worker Secrets를 등록한 다음 `docs/config.js`에 배포 주소를 입력하세요. 화면에서 `/api/ready` 응답을 확인한 뒤에만 로그인할 수 있습니다. 이 확인은 설정값이 있는지만 검사합니다. Google 계정 연결은 로그인 후 폴더 목록을 불러올 때 확인합니다.
+
+## 기능
+
+공용 비밀번호, 폴더 탐색·검색(현재 불러온 목록), 다중 파일 업로드/다운로드, 8 MiB 분할 업로드, 일시정지·재개, 파일별 진행률, 새 폴더, 휴지통 이동, 전체 계정 저장 공간. 모바일 대응. 동일 파일을 다시 선택하면 저장된 업로드 세션으로 재개할 수 있습니다(파일 이름·크기·수정일·처음/끝 일부 내용과 폴더가 일치해야 함). 폴더 자체의 ZIP 다운로드/폴더 드래그 업로드는 구현하지 않았습니다. 다중 다운로드는 각 파일을 개별 다운로드하며 브라우저가 추가 확인할 수 있습니다.
+
+## 1. Google OAuth 준비
+
+[Google Cloud Console](https://console.cloud.google.com/)에서:
+1. 프로젝트 생성 → **API 및 서비스 > 라이브러리** → Google Drive API 사용 설정.
+2. Google Auth Platform > Branding / Audience / Data Access 구성. 개인 계정이면 External(외부)로 선택하고 테스트 사용자에 본인 Google 이메일을 추가합니다.
+3. 기본 모드는 Data Access에서 `https://www.googleapis.com/auth/drive.file` 범위를 사용합니다(앱이 만든/승인된 파일만 접근). 기존 TEAM_STORAGE를 그대로 사용할 경우에만 `https://www.googleapis.com/auth/drive` 범위가 필요합니다.
+4. Clients > Create client > **Desktop app** 선택 → OAuth JSON 다운로드. 파일을 프로젝트 루트의 `oauth-client.json`으로 저장(비공개).
+5. Python 3 설치 후 Windows PowerShell 또는 터미널에서 프로젝트 루트로 이동:
+
+```powershell
+python tools/setup_google.py oauth-client.json
+```
+
+Windows에서 `python`이 인식되지 않으면 `py`로 실행합니다. 브라우저에서 저장소 소유자의 Google 계정으로 승인하면 앱 전용 TEAM_STORAGE를 생성하고 `worker/team.secret.json`을 작성합니다. **새 폴더를 생성하는 기본 모드가 가장 안전합니다.** 해당 폴더에 웹으로 업로드한 것은 모두 본인 계정 소유이며 기존 개인 파일은 표시하지 않습니다. 앱 외부에서 생성/이동한 기존 파일은 drive.file 권한상 보이지 않을 수 있습니다.
+
+이미 만든 TEAM_STORAGE를 꼭 그대로 사용한다면 브라우저의 폴더 URL에서 ID를 복사:
+
+```powershell
+python tools/setup_google.py oauth-client.json --existing-folder-id "여기에_폴더_ID"
+```
+
+이 모드는 OAuth 토큰 자체에 전체 Drive 접근 권한을 부여합니다. Worker는 매 요청 시 루트 조상 검증으로 개인 폴더를 차단하지만 토큰 유출 시 위험이 더 크므로 기본 모드를 추천합니다.
+
+**테스트 모드의 OAuth 갱신 토큰은 7일 후 만료될 수 있습니다.** 일시 사용에는 적합합니다. 만료됐을 경우 Google 승인 및 갱신 토큰 발급을 다시 해야 합니다. 기존 데이터를 보존하려면 새 폴더를 생성하지 말고 아래 갱신 안내를 따르세요. 장기간 사용하려면 Google OAuth 게시 상태 및 필요한 검증 요구 사항을 확인하세요.
+
+## 2. Cloudflare Workers 배포
+
+무료 Cloudflare 계정과 Node.js LTS 설치 후:
+
+1. 이 저장소의 `worker/wrangler.toml`에는 `ALLOWED_ORIGIN = "https://shironeharu.github.io"`가 설정되어 있습니다. 다른 계정이나 도메인에 배포할 때는 저장소 경로와 끝 슬래시를 제외한 사이트 주소로 바꾸세요.
+2. 터미널에서:
+
+```powershell
+cd worker
+npx wrangler login
+npx wrangler deploy
+npx wrangler secret bulk team.secret.json
+```
+
+배포 마지막에 표시되는 Worker URL을 복사하세요. 최초 deploy 후 secret 설정 전까지 서버는 503을 반환합니다. 공개 변수 ROOT_FOLDER_ID가 아니라 Secrets로 전달합니다. 생성된 JSON은 브라우저나 채팅에 붙여넣지 마세요.
+
+3. 로컬 `worker/team.secret.json`, `oauth-client.json`은 공개 저장소에 넣지 마세요. .gitignore 포함. Secret 업로드 성공 후 안전한 비공개 장소로 이동하거나 삭제하세요. 만약 공개한 적 있다면 즉시 Google 앱 권한을 취소하고 비밀번호/세션 비밀을 교체하세요.
+4. [docs/config.js](docs/config.js)에서 `window.TEAM_DRIVE_API`의 빈 따옴표 안에 본인이 배포한 Worker의 HTTPS 주소만 넣고 `main`에 반영하세요. 경로, 쿼리, 인증 정보는 넣지 마세요.
+
+## 3. GitHub Pages 배포
+
+1. 저장소의 **Settings → Pages → Build and deployment**에서 **Deploy from a branch → main → /docs**를 선택하고 저장합니다. 이미 설정되어 있다면 변경할 필요가 없습니다.
+2. [배포 기록](https://github.com/shironeharu/team-drive/actions)에서 성공을 확인한 다음 [웹사이트](https://shironeharu.github.io/team-drive/)를 엽니다. 준비 중 안내가 계속 나오면 `docs/config.js`의 주소와 Worker Secrets, `ALLOWED_ORIGIN`을 확인하세요.
+3. GitHub Pages에 올린 화면은 누구나 열 수 있습니다. [GitHub의 Pages 사용 지침](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits)에 따라 실제 비밀번호를 다루는 운영 화면에는 전용 호스팅을 권장합니다. 도메인을 변경하면 Worker의 `ALLOWED_ORIGIN`도 변경하세요.
+4. 로그인에는 설정 도구가 생성한 전용 공용 비밀번호를 사용합니다. Google 계정 비밀번호를 입력하지 마세요.
+
+> 공개 저장소에 인증용 JSON, 비밀번호, 토큰, 개인 파일을 올리지 마세요. GitHub 웹 업로드는 `.gitignore`로 자동 필터링되지 않습니다.
+
+## 4. 확인
+
+- 새 폴더를 만들고 작은 파일, 20MB 이상 파일을 업로드합니다.
+- 업로드 중 일시정지 후 재개. 브라우저 새로고침 후 같은 폴더에서 같은 파일을 선택하면 이전 세션 재개를 시도합니다.
+- 다운로드 후 원본과 파일 크기 또는 SHA-256 해시를 비교합니다.
+- 삭제 후 Google Drive 휴지통에서 복구 가능한지 확인합니다.
+- 구글 드라이브의 TEAM_STORAGE 외부 접근이 안 되는지 확인합니다.
+- 용량은 Google 계정 전체 사용량(개인 파일 포함)을 표시합니다. Google API가 한도를 제공하지 않으면 숫자는 제한적으로 표시될 수 있습니다.
+
+## 5. 보안 및 제한
+
+- 로그인 세션은 12시간, 다운로드 링크는 1시간 동안 유효합니다. 다운로드 링크는 전달하지 마세요. 서버의 Google 토큰 및 업로드 세션 주소는 클라이언트에 노출하지 않습니다(암호화된 임시 토큰만 전달).
+- DB 없이 두 명의 동일 권한을 제공하기 때문에 개인별 감사 기록, 사용자별 권한과 완전한 분산 로그인 요청 제한은 없습니다. 무차별 대입 방지를 위해 설정 도구가 생성한 긴 무작위 비밀번호를 그대로 사용하세요. Workers 무료 CPU/요청 제한에 따른 서비스 거부 가능성은 남습니다.
+- 루트 삭제 금지, 바로가기 차단, 최대 20단계 조상 확인, 삭제는 휴지통으로 이동합니다. 기존 파일의 직접 공유 링크는 별도로 관리하세요.
+- 8MiB 단위로 순차 업로드합니다. 무료 Workers의 요청/CPU/메모리 등 한도가 적용됩니다. 서버는 다운로드 전체를 메모리에 올리지 않고 스트리밍합니다. Google API 제한과 네트워크 환경, 사용량에 따라 무료 운영 또는 대용량 전송 성공을 보장할 수 없습니다.
+- Google Docs/Sheets/Slides 등 원생 문서 및 폴더 다운로드는 지원하지 않습니다.
+- 기본 최대 논리적 파일 크기는 5 TB이며 실제 계정 저장 가능 공간/서비스 한도에 따릅니다. 업로드 세션은 최대 6일 보관하며 Google 측 만료는 더 이를 수 있습니다. 영구 보존되는 전송 상태가 아니므로 원본을 유지하세요.
+- 업로드 후 응답이 끊긴 경우 목록에 이미 저장된 파일이 없는지 확인한 뒤 다시 시작하세요(중복 업로드 가능).
+- 같은 공용 비밀번호를 다른 서비스에 재사용하지 마세요.
+
+## 6. 인증 갱신 / 비밀번호 변경
+
+Google OAuth가 만료되면 동일 프로젝트의 데스크톱 클라이언트로 다시 승인하세요. 기본 drive.file 모드에서 기존 앱 생성 폴더와 동일 client/project를 유지하고 Google OAuth 토큰 갱신 시 ROOT_FOLDER_ID는 바꾸지 않습니다. 간단하게 로컬 설정 도구를 수정하지 않고 재발급하려면 아래 절차를 사용합니다:
+- 기존 폴더를 그대로 유지하려면 프로젝트 루트에서 `python tools/setup_google.py oauth-client.json --refresh-only` 실행. 기존에 전체 Drive 범위를 사용한 경우에는 같은 `--existing-folder-id` 옵션도 함께 지정합니다. 동일한 Google 계정 및 OAuth 클라이언트를 사용하세요.
+- Worker 디렉터리에서 `npx wrangler secret bulk refresh.secret.json` 실행 후 생성된 토큰 파일 삭제.
+- 비밀번호 변경에는 `npx wrangler secret put TEAM_PASSWORD` 사용. 기존 세션까지 즉시 무효화하려면 `npx wrangler secret put SESSION_SECRET`도 긴 무작위 값으로 변경합니다. 진행 중 업로드/다운로드 티켓도 무효화됩니다.
+
+## 7. 사용 종료
+
+1. 진행 중인 파일 전송을 완료하고 Google Drive에서 파일을 확인합니다.
+2. GitHub Settings > Pages에서 사이트 게시 해제.
+3. Cloudflare Dashboard > Workers & Pages > team-drive > Settings에서 Worker 삭제(또는 `npx wrangler delete`).
+4. [Google 계정의 타사 연결 관리](https://myaccount.google.com/connections)에서 해당 OAuth 앱 연결을 제거하고 필요한 경우 Google Cloud 프로젝트도 삭제합니다.
+5. 로컬 비밀정보 파일 삭제. TEAM_STORAGE와 업로드한 파일 자체는 Google Drive에 남으며 별도로 삭제해야 합니다.
+
+## 구조
+
+- docs/ : GitHub Pages 정적 사이트
+- worker/ : Cloudflare Worker API, 배포 설정
+- tools/ : 로컬 OAuth 준비 도구
+- tests/ : 모의 API 테스트
+
+테스트: 프로젝트 루트에서 `node --test tests/worker.test.mjs`. 실제 Google 계정/Cloudflare 배포 후에는 위 4단계 실전 테스트가 필요합니다.
+
+## 공식 참고 문서
+
+- [Google OAuth](https://developers.google.com/identity/protocols/oauth2/native-app)
+- [Drive resumable uploads](https://developers.google.com/workspace/drive/api/guides/manage-uploads)
+- [Drive limits](https://developers.google.com/workspace/drive/api/guides/quotas)
+- [Cloudflare Workers limits](https://developers.cloudflare.com/workers/platform/limits/)
+- [Workers secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
+- [GitHub Pages publishing source](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
