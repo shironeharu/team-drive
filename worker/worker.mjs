@@ -101,13 +101,13 @@ async function checked(r){
   fail(502,'Google Drive 요청 실패 ('+s+')');
 }
 async function api(env,path,opts){return (await checked(await google(env,DRIVE+path,opts))).json()}
-async function meta(env,v){return api(env,'/files/'+id(v)+'?fields='+fileFields)}
+async function meta(env,v,thumbnail=false){return api(env,'/files/'+id(v)+'?fields='+fileFields+(thumbnail?',thumbnailLink':''))}
 // Fail closed: no shortcuts, trashed ancestors, cycles or outside-root access.
-async function inside(env,v,folder=false){
+async function inside(env,v,folder=false,thumbnail=false){
   let current=id(v), first=null;const seen=new Set();
   for(let depth=0;depth<20;depth++){
     if(seen.has(current))break;seen.add(current);
-    const m=await meta(env,current);
+    const m=await meta(env,current,thumbnail&&depth===0);
     if(m.trashed||m.mimeType==='application/vnd.google-apps.shortcut')fail(403,'팀 폴더 외부 또는 바로가기는 접근할 수 없습니다.');
     if(!first){first=m;if(folder&&m.mimeType!==FOLDER)fail(400,'폴더가 아닙니다.')}
     if(current===env.ROOT_FOLDER_ID){if(m.mimeType!==FOLDER)fail(503,'팀 루트 설정 오류');return first;}
@@ -132,6 +132,52 @@ async function uploadResult(r,total){
 }
 const postJSON=(method,b)=>({method,headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
 function native(m){return m.mimeType?.startsWith('application/vnd.google-apps.')}
+// Only these fixed media types may be rendered on the application origin.
+const mediaTypes=new Map(Object.entries({
+  jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',gif:'image/gif',
+  webp:'image/webp',avif:'image/avif',bmp:'image/bmp',apng:'image/apng',
+  mp4:'video/mp4',m4v:'video/mp4',webm:'video/webm',mov:'video/quicktime',ogv:'video/ogg'
+}));
+const safeTypes=new Set(mediaTypes.values());
+function previewType(m){
+  const type=(m.mimeType||'').split(';')[0].trim().toLowerCase();
+  if(safeTypes.has(type))return type;
+  if(type==='video/x-m4v')return 'video/mp4';
+  if(type==='image/jpg')return 'image/jpeg';
+  if(type&&type!=='application/octet-stream')return '';
+  return mediaTypes.get(/\.([a-z0-9]+)$/i.exec(m.name)?.[1].toLowerCase())||'';
+}
+function inlineHeaders(type){
+  return new Headers({'Content-Type':type,'Content-Disposition':'inline','Cross-Origin-Resource-Policy':'same-origin'});
+}
+// Never forward a Google credential to a client-supplied URL or follow arbitrary redirects.
+function trustedThumbnail(link){
+  try{
+    const u=new URL(link);
+    if(u.protocol==='https:'&&!u.port&&!u.username&&!u.password&&
+       /^(?:lh\d+\.googleusercontent\.com|drive\.google\.com|drive\.usercontent\.google\.com)$/.test(u.hostname))return u.href;
+  }catch{}
+  return '';
+}
+async function thumbnail(env,m){
+  const type=previewType(m);
+  if(!type)fail(415,'미리보기를 지원하지 않는 형식입니다.');
+  let link=trustedThumbnail(m.thumbnailLink);
+  if(m.thumbnailLink&&!link)fail(404,'썸네일 주소를 확인할 수 없습니다.');
+  for(let hop=0;link&&hop<3;hop++){
+    const r=await google(env,link);
+    const mime=(r.headers.get('Content-Type')||'').split(';')[0].trim().toLowerCase();
+    if(r.ok&&safeTypes.has(mime)&&mime.startsWith('image/'))return new Response(r.body,{headers:inlineHeaders(mime)});
+    await r.body?.cancel();
+    link=[301,302,303,307,308].includes(r.status)?trustedThumbnail(r.headers.get('Location')):'';
+  }
+  // Drive generates thumbnails asynchronously. Only fall back to a small original image.
+  if(!m.thumbnailLink&&type.startsWith('image/')&&Number(m.size)>0&&Number(m.size)<=1024*1024){
+    const r=await checked(await google(env,DRIVE+'/files/'+id(m.id)+'?alt=media'));
+    return new Response(r.body,{headers:inlineHeaders(type)});
+  }
+  fail(404,'아직 썸네일이 없습니다.');
+}
 async function route(req,env){
   const u=new URL(req.url), p=u.pathname.replace(/\/$/,'')||'/', method=req.method;
   if(!env.SESSION_SECRET||env.SESSION_SECRET.length<32||typeof env.TEAM_PASSWORD!=='string'||(!isPin(env.TEAM_PASSWORD)&&env.TEAM_PASSWORD.length<16)||
@@ -148,24 +194,34 @@ async function route(req,env){
     const exp=Date.now()+12*3600000;
     return json({token:await seal(env,{kind:'session',root:env.ROOT_FOLDER_ID,exp}),expiresAt:exp});
   }
-  if(p==='/api/download'&&method==='GET'){
-    const t=await open(env,u.searchParams.get('ticket'),'download'),m=await inside(env,t.id);
+  if((p==='/api/download'||p==='/api/preview')&&method==='GET'){
+    const preview=p==='/api/preview';
+    const t=await open(env,u.searchParams.get('ticket'),preview?'preview':'download'),m=await inside(env,t.id);
     if(native(m))fail(400,'Google 문서 형식은 다운로드를 지원하지 않습니다.');
+    const type=previewType(m);
+    if(preview&&!type)fail(415,'미리보기를 지원하지 않는 형식입니다.');
     const hdr=new Headers();const range=req.headers.get('Range');
     if(range){if(!/^bytes=(\d+-\d*|-\d+)$/.test(range))fail(416,'지원되지 않는 범위');hdr.set('Range',range)}
     const r=await google(env,DRIVE+'/files/'+id(m.id)+'?alt=media',{headers:hdr});
     if(r.status!==416)await checked(r);
-    const h=new Headers({'Content-Type':'application/octet-stream','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(m.name).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16)),'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Cache-Control':'private, no-store'});
+    const h=preview?inlineHeaders(type):new Headers({'Content-Type':'application/octet-stream','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(m.name).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16))});
+    h.set('Accept-Ranges','bytes');
     for(const k of ['Content-Length','Content-Range','Accept-Ranges'])if(r.headers.has(k))h.set(k,r.headers.get(k));
+    if(r.status===416){await r.body?.cancel();h.delete('Content-Length');return new Response(null,{status:416,headers:h})}
     return new Response(r.body,{status:r.status,headers:h});
   }
   await open(env,req.headers.get('Authorization')?.replace(/^Bearer /,''),'session');
+  if(p==='/api/thumbnail'&&method==='GET'){
+    const m=await inside(env,u.searchParams.get('id'),false,true);
+    return thumbnail(env,m);
+  }
   if(p==='/api/list'&&method==='GET'){
     const folder=u.searchParams.get('folder')||env.ROOT_FOLDER_ID;const m=await inside(env,folder,true);
     const q=new URLSearchParams({q:"'"+id(folder)+"' in parents and trashed = false and mimeType != 'application/vnd.google-apps.shortcut'",fields:'nextPageToken,files('+fileFields+')',pageSize:'100',orderBy:'folder,name_natural'});
     if(u.searchParams.has('page'))q.set('pageToken',u.searchParams.get('page'));
     const data=await api(env,'/files?'+q);
-    return json({...data,folder:{id:m.id,name:m.name},root:env.ROOT_FOLDER_ID});
+    const files=(data.files||[]).map(({thumbnailLink,...file})=>({...file,previewType:previewType(file)}));
+    return json({files,nextPageToken:data.nextPageToken,folder:{id:m.id,name:m.name},root:env.ROOT_FOLDER_ID});
   }
   if(p==='/api/quota'&&method==='GET'){
     const a=await api(env,'/about?fields=storageQuota');return json(a.storageQuota||{});
@@ -182,7 +238,10 @@ async function route(req,env){
   if(p==='/api/ticket'&&method==='POST'){
     const b=await body(req),m=await inside(env,b.id);
     if(native(m))fail(400,'일반 파일만 다운로드할 수 있습니다.');
-    return json({ticket:await seal(env,{kind:'download',root:env.ROOT_FOLDER_ID,id:m.id,exp:Date.now()+3600000})});
+    const kind=b.purpose??'download';
+    if(kind!=='preview'&&kind!=='download')fail(400,'지원하지 않는 요청입니다.');
+    if(kind==='preview'&&!previewType(m))fail(415,'미리보기를 지원하지 않는 형식입니다.');
+    return json({ticket:await seal(env,{kind,root:env.ROOT_FOLDER_ID,id:m.id,exp:Date.now()+3600000})});
   }
   if(p==='/api/upload/start'&&method==='POST'){
     const b=await body(req);await inside(env,b.parent,true);const n=name(b.name),total=b.size;
@@ -218,7 +277,7 @@ function protectedResponse(res) {
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('X-Frame-Options', 'DENY');
   headers.set('Referrer-Policy', 'no-referrer');
-  headers.set('Content-Security-Policy', "default-src 'self'; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'");
+  headers.set('Content-Security-Policy', "default-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'");
   return new Response(res.body, {status:res.status, headers});
 }
 

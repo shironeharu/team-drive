@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"><meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob:; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"><meta name="color-scheme" content="dark">
 <title>Team Drive</title><link rel="stylesheet" href="./style.css">
 </head>
 <body>
@@ -49,9 +49,21 @@
       <div class="drop-icon">↑</div><div><strong>파일을 이곳에 끌어다 놓으세요</strong><div class="muted">여러 파일 선택 · 대용량 분할 업로드</div></div><span class="drop-hint">파일 선택 →</span>
     </div>
     <div class="filebox">
-      <div class="filehead"><div id="breadcrumbs" class="breadcrumbs"></div><span id="count" class="muted"></span></div>
+      <div class="filehead">
+        <div id="breadcrumbs" class="breadcrumbs"></div>
+        <span id="count" class="muted"></span>
+        <div class="view-switch" role="group" aria-label="파일 보기 방식">
+          <button id="listView" aria-pressed="true" title="목록 보기" aria-label="목록 보기">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h13M8 12h13M8 19h13M3 5h.4M3 12h.4M3 19h.4"/></svg>
+          </button>
+          <button id="gridView" aria-pressed="false" title="썸네일 보기" aria-label="썸네일 보기">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          </button>
+        </div>
+      </div>
+      <label id="gridSelect" hidden><input id="gridAll" type="checkbox"> 전체 선택</label>
       <div id="selection" class="selection" hidden><span id="selectedCount"></span><button id="downloadSelected">선택 다운로드</button><button id="deleteSelected" class="danger-text">선택 삭제</button></div>
-      <div class="tablewrap"><table><thead><tr><th class="check"><input id="selectAll" type="checkbox" aria-label="전체 선택"></th><th>이름</th><th class="sizecol">크기</th><th class="datecol">수정일</th><th class="actions">작업</th></tr></thead><tbody id="rows"></tbody></table></div>
+      <div class="tablewrap" id="fileView"><table><thead><tr><th class="check"><input id="selectAll" type="checkbox" aria-label="전체 선택"></th><th>이름</th><th class="sizecol">크기</th><th class="datecol">수정일</th><th class="actions">작업</th></tr></thead><tbody id="rows"></tbody></table></div>
       <div id="empty" class="empty" hidden></div>
       <button id="more" class="secondary more" hidden>더 보기</button>
     </div>
@@ -60,6 +72,52 @@
 </div>
 <div id="toast" role="status" class="toast" hidden></div>
 <dialog id="folderDialog"><form id="folderForm"><h2>새 폴더</h2><label for="folderName">폴더 이름</label><input id="folderName" required maxlength="255" placeholder="새 폴더"><div class="dialogbuttons"><button type="button" id="cancelFolder" class="secondary">취소</button><button type="submit" class="primary">만들기</button></div></form></dialog>
+<dialog id="preview" aria-labelledby="previewName">
+  <div class="pv-head">
+    <div class="pv-info">
+      <h2 id="previewName" dir="auto"></h2>
+      <span id="pvMeta"></span>
+    </div>
+    <button id="pvDownload" class="secondary" type="button" aria-label="다운로드" title="다운로드">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>다운로드</span>
+    </button>
+    <button id="pvClose" type="button" aria-label="미리보기 닫기" title="닫기 (Esc)" autofocus>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
+    </button>
+  </div>
+  <div class="pv-stage">
+    <div id="pvCanvas"></div>
+    <div class="pv-notice" id="pvNotice" role="status"><span id="pvStatus"></span><button type="button" id="pvRetry" class="secondary" hidden>다시 시도</button></div>
+  </div>
+  <div class="pv-tools">
+    <div class="pv-group">
+      <button id="pvPrev" type="button" aria-label="이전 파일" title="이전 파일 (←)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+      </button>
+      <span id="pvIndex" aria-live="polite"></span>
+      <button id="pvNext" type="button" aria-label="다음 파일" title="다음 파일 (→)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+      </button>
+    </div>
+    <div class="pv-group" id="pvZoom" hidden>
+      <button id="pvMinus" type="button" aria-label="축소" title="축소">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
+      </button>
+      <button id="pvFit" type="button" aria-label="화면에 맞추기" title="화면에 맞추기">100%</button>
+      <button id="pvPlus" type="button" aria-label="확대" title="확대">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>
+      </button>
+    </div>
+    <label id="pvRate" hidden>재생 속도
+      <select id="pvSpeed">
+        <option value="0.5">0.5×</option><option value="0.75">0.75×</option>
+        <option value="1" selected>1×</option><option value="1.25">1.25×</option>
+        <option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option>
+      </select>
+    </label>
+  </div>
+</dialog>
+
 <script src="./app.js" defer></script>
 </body>
 </html>
