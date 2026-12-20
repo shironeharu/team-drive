@@ -54,7 +54,8 @@ async function mediaURL(f,purpose='preview'){
 
 // Limit simultaneous thumbnail work. Cache a small set in this tab only.
 const thumbnails=(()=>{
-  const cache=new Map(),pending=new Map(),urls=new Set();
+  const cache=new Map(),pending=new Map(),urls=new Set(),retries=new Set();
+  const retryDelays=[12000,30000,60000];
   let active=0,total=0,controller=new AbortController();
   const observer=new IntersectionObserver(entries=>{
     for(const {target,isIntersecting} of entries){
@@ -65,6 +66,8 @@ const thumbnails=(()=>{
   },{rootMargin:'100px'});
   function reset(clearCache=false){
     observer.disconnect();pending.clear();controller.abort();controller=new AbortController();
+    for(const timer of retries)clearTimeout(timer);
+    retries.clear();
     for(const u of urls)URL.revokeObjectURL(u);
     urls.clear();
     if(clearCache){cache.clear();total=0}
@@ -84,7 +87,22 @@ const thumbnails=(()=>{
       const r=await fetch(API+'/api/thumbnail?id='+encodeURIComponent(id),{
         headers:{Authorization:'Bearer '+state.token},signal,cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'
       });
-      if(r.status===401&&!signal.aborted){showLogin('로그인이 만료되었습니다. 다시 접속하세요.');return}
+      if(signal.aborted||!box.isConnected)return;
+      if(r.status===401){showLogin('로그인이 만료되었습니다. 다시 접속하세요.');return}
+      if(r.status===404){
+        // A new video can play before Drive has finished generating its poster.
+        const attempt=Number(box.dataset.attempt||0);
+        if(attempt<retryDelays.length){
+          box.dataset.attempt=String(attempt+1);
+          box.classList.add('thumb-pending');
+          const timer=setTimeout(()=>{
+            retries.delete(timer);
+            if(box.isConnected&&!signal.aborted)observer.observe(box);
+          },retryDelays[attempt]);
+          retries.add(timer);
+        }else box.classList.remove('thumb-pending');
+        return;
+      }
       if(!r.ok||!r.headers.get('Content-Type')?.startsWith('image/'))return;
       blob=await r.blob();
       if(signal.aborted||!box.isConnected)return;
@@ -98,7 +116,9 @@ const thumbnails=(()=>{
     }
     const img=el('img','thumb');img.alt='';img.decoding='async';
     const url=URL.createObjectURL(blob);urls.add(url);
-    img.onload=()=>{if(!signal.aborted&&box.isConnected)box.prepend(img)};
+    img.onload=()=>{
+      if(!signal.aborted&&box.isConnected){box.classList.remove('thumb-pending');box.prepend(img)}
+    };
     img.src=url;
   }
   function watch(box,f){box.dataset.file=f.id;observer.observe(box)}

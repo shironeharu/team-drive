@@ -39,6 +39,7 @@ tr:has(input:checked){background:#1d273d}
 .is-grid .file-icon{position:relative;isolation:isolate;width:100%;height:auto;aspect-ratio:8/5;overflow:hidden;border-radius:0;background:radial-gradient(ellipse at 50% 70%,#202737,#10131b);font-size:14px}
 .is-grid .file-icon svg{width:42px;height:42px;stroke-width:1.35}
 .is-grid .file-icon:has(.thumb) svg{visibility:hidden}
+.thumb-pending::after{content:"준비 중";position:absolute;bottom:9px;left:9px;font-size:11px;color:#a5b4ce;font-weight:500}
 .is-grid .folder-icon svg{fill:#eab85624}
 .thumb{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1;transition:transform .18s}
 .is-grid .file-name:hover .thumb{transform:scale(1.035)}
