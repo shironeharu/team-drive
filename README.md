@@ -54,6 +54,14 @@ npx wrangler secret bulk team.secret.json
 3. 로컬 `worker/team.secret.json`, `oauth-client.json`은 공개 저장소에 넣지 마세요. .gitignore 포함. Secret 업로드 성공 후 안전한 비공개 장소로 이동하거나 삭제하세요. 만약 공개한 적 있다면 즉시 Google 앱 권한을 취소하고 비밀번호/세션 비밀을 교체하세요.
 4. [docs/config.js](docs/config.js)에서 `window.TEAM_DRIVE_API`의 빈 따옴표 안에 본인이 배포한 Worker의 HTTPS 주소만 넣고 `main`에 반영하세요. 경로, 쿼리, 인증 정보는 넣지 마세요.
 
+### Cloudflare 대시보드에서 직접 배포하기
+
+저장소 루트에서 `node tools/build_dashboard.mjs`를 실행하면 서버 코드와 화면 파일 세 개가 `dist/TeamDriveDashboard.mjs`로 합쳐집니다. 소스를 수정할 때마다 다시 실행하세요.
+
+1. **Workers & Pages**에서 `team-drive` Worker를 만들거나 열고 **Settings**에서 미리보기 URL을 끄세요.
+2. **Edit code**에서 기본 코드를 생성한 파일의 전체 내용으로 교체하고 **Deploy**를 누르세요.
+3. **Settings → Variables and Secrets**에서 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`, `ROOT_FOLDER_ID`, `SESSION_SECRET`, `TEAM_PASSWORD`를 각각 **Secret**으로 등록하세요. 값은 코드에 넣지 마세요. 연결을 확인한 뒤 위 4번에 따라 접속 주소를 설정하세요.
+
 ## 3. GitHub Pages 배포
 
 1. 저장소의 **Settings → Pages → Build and deployment**에서 **Deploy from a branch → main → /docs**를 선택하고 저장합니다. 이미 설정되어 있다면 변경할 필요가 없습니다.

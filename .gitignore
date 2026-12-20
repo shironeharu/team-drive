@@ -10,3 +10,4 @@ token*.json
 .wrangler/
 node_modules/
 __pycache__/
+/dist/
