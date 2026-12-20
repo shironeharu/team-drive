@@ -45,7 +45,7 @@ function waitForLogin(seconds) {
 async function checkPin(req,env,password) {
   if (checkingPin) return waitForLogin(2);
   const ip = req.headers.get('CF-Connecting-IP');
-  const cache = globalThis.caches?.default;
+  const cache = Reflect.get(globalThis,'caches')?.default;
   if (!ip || !cache) fail(503,'로그인 보호 기능을 사용할 수 없습니다.');
   checkingPin = true;
   try {
