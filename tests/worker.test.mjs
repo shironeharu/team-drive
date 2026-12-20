@@ -1,7 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 import worker from '../worker/worker.mjs';
-const env={ALLOWED_ORIGIN:'https://test.github.io',ROOT_FOLDER_ID:'root1',TEAM_PASSWORD:'test-password-at-least-16',SESSION_SECRET:'test-session-secret-longer-than-thirty-two-letters',GOOGLE_REFRESH_TOKEN:'refresh',GOOGLE_CLIENT_ID:'client',GOOGLE_CLIENT_SECRET:'secret'};
+const env={PUBLIC_ORIGIN:'https://worker.test',ROOT_FOLDER_ID:'root1',TEAM_PASSWORD:'test-password-at-least-16',SESSION_SECRET:'test-session-secret-longer-than-thirty-two-letters',GOOGLE_REFRESH_TOKEN:'refresh',GOOGLE_CLIENT_ID:'client',GOOGLE_CLIENT_SECRET:'secret'};
 const folder='application/vnd.google-apps.folder';
 const rows={
  root1:{id:'root1',name:'TEAM_STORAGE',mimeType:folder,parents:['private1']},
@@ -32,13 +34,45 @@ globalThis.fetch=async (url,opts={})=>{
  return rows[id]?resp(rows[id]):resp({},404);
 };
 let token;
-async function request(path,{method='GET',data,headers={},body,auth=true,origin=env.ALLOWED_ORIGIN}={}){
+test('GitHub Pages is a launch link only and ignores unsafe endpoints',()=>{
+ const html=readFileSync(new URL('../docs/index.html',import.meta.url),'utf8');
+ assert.doesNotMatch(html,/<(?:form|input)\b/i);
+ const script=readFileSync(new URL('../docs/app.js',import.meta.url),'utf8');
+ const target='https://team-drive.example.workers.dev';
+ for(const site of ['', 'http://team-drive.example.workers.dev',target+'.other.test',target+'/?token=x','https://evil.test/',target]){
+   const elements={launch:{hidden:true},title:{},setupMessage:{}};
+   runInNewContext(script,{window:{TEAM_DRIVE_API:site},document:{getElementById:id=>elements[id]}});
+   assert.equal(elements.launch.hidden,site!==target);
+   if (site===target)assert.equal(elements.launch.href,target);
+ }
+});
+test('Worker serves its login only on the production host and isolates the API',async()=>{
+ const app='https://team-drive.example.workers.dev';
+ const production={...env,PUBLIC_ORIGIN:undefined,ASSETS:{fetch:async req=>{
+   assert.equal(new URL(req.url).pathname,'/');
+   return new Response(readFileSync(new URL('../worker/public/index.html',import.meta.url),'utf8'));
+ }}};
+ const page=await worker.fetch(new Request(app+'/'),production);
+ assert.equal(page.status,200);
+ assert.match(page.headers.get('Content-Security-Policy'),/frame-ancestors 'none'/);
+ assert.match(await page.text(),/id="password"[^>]*disabled/);
+ for(const host of ['https://preview-team-drive.example.workers.dev','https://example.github.io','http://team-drive.example.workers.dev']){
+   assert.equal((await worker.fetch(new Request(host+'/'),production)).status,403);
+ }
+ const login=origin=>worker.fetch(new Request(app+'/api/login',{method:'POST',headers:{Origin:origin},body:JSON.stringify({password:env.TEAM_PASSWORD})}),production);
+ assert.equal((await login('https://shironeharu.github.io')).status,403);
+ assert.equal((await login('null')).status,403);
+ const own=await login(app);
+ assert.equal(own.status,200);
+ assert.equal(own.headers.has('Access-Control-Allow-Origin'),false);
+});
+async function request(path,{method='GET',data,headers={},body,auth=true,origin=env.PUBLIC_ORIGIN}={}){
  const h=new Headers(headers);if(origin)h.set('Origin',origin);if(auth&&token)h.set('Authorization','Bearer '+token);
  if(data!==undefined){h.set('Content-Type','application/json');body=JSON.stringify(data)}
  return worker.fetch(new Request('https://worker.test/api/'+path,{method,headers:h,body}),env);
 }
 test('readiness requires server configuration and never includes secret values',async()=>{
- const check=new Request('https://worker.test/api/ready',{headers:{Origin:env.ALLOWED_ORIGIN}});
+ const check=new Request('https://worker.test/api/ready',{headers:{Origin:env.PUBLIC_ORIGIN}});
  for(const key of ['GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET','GOOGLE_REFRESH_TOKEN','TEAM_PASSWORD','SESSION_SECRET','ROOT_FOLDER_ID']){
    const missing=await worker.fetch(check,{...env,[key]:''});
    assert.equal(missing.status,503);

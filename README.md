@@ -2,7 +2,7 @@
 
 [웹사이트 열기](https://shironeharu.github.io/team-drive/) · [배포 설정](https://github.com/shironeharu/team-drive/settings/pages)
 
-두 사람이 공용 비밀번호로 Google Drive의 `TEAM_STORAGE` 폴더에 파일을 올리고 받는 웹앱입니다. GitHub에는 웹 화면과 소스 코드만 올립니다. Cloudflare Worker가 인증과 전송을 처리하고, 실제 파일은 Google Drive에 저장합니다.
+두 사람이 공용 비밀번호로 Google Drive의 `TEAM_STORAGE` 폴더에 파일을 올리고 받는 웹앱입니다. GitHub Pages는 접속 링크를 제공하며 Cloudflare Worker가 로그인 화면과 API를 같은 주소에서 제공합니다. 실제 파일은 Google Drive에 저장합니다. 소스 코드는 공개되지만 비밀번호와 Google 인증 정보는 Worker Secrets에만 등록합니다.
 
 **처음 접속하면 준비 중 화면이 보입니다.** Google OAuth를 설정한 뒤 Worker를 배포하고, Worker Secrets를 등록한 다음 `docs/config.js`에 배포 주소를 입력하세요. 화면에서 `/api/ready` 응답을 확인한 뒤에만 로그인할 수 있습니다. 이 확인은 설정값이 있는지만 검사합니다. Google 계정 연결은 로그인 후 폴더 목록을 불러올 때 확인합니다.
 
@@ -39,7 +39,7 @@ python tools/setup_google.py oauth-client.json --existing-folder-id "여기에_�
 
 무료 Cloudflare 계정과 Node.js LTS 설치 후:
 
-1. 이 저장소의 `worker/wrangler.toml`에는 `ALLOWED_ORIGIN = "https://shironeharu.github.io"`가 설정되어 있습니다. 다른 계정이나 도메인에 배포할 때는 저장소 경로와 끝 슬래시를 제외한 사이트 주소로 바꾸세요.
+1. 배포 루트는 `worker/`입니다. 정적 파일은 `worker/public/`에서만 제공됩니다. 기본 접속 주소는 `https://team-drive.<계정의 하위 도메인>.workers.dev` 형식입니다. 배포 미리보기 주소는 비활성화했습니다.
 2. 터미널에서:
 
 ```powershell
@@ -49,7 +49,7 @@ npx wrangler deploy
 npx wrangler secret bulk team.secret.json
 ```
 
-배포 마지막에 표시되는 Worker URL을 복사하세요. 최초 deploy 후 secret 설정 전까지 서버는 503을 반환합니다. 공개 변수 ROOT_FOLDER_ID가 아니라 Secrets로 전달합니다. 생성된 JSON은 브라우저나 채팅에 붙여넣지 마세요.
+배포 마지막에 표시되는 Worker URL을 복사하세요. Secrets 등록 전까지는 로그인할 수 없고 `/api/ready`에서 503을 반환합니다. 공개 변수 ROOT_FOLDER_ID가 아니라 Secrets로 전달합니다. 생성된 JSON은 브라우저나 채팅에 붙여넣지 마세요.
 
 3. 로컬 `worker/team.secret.json`, `oauth-client.json`은 공개 저장소에 넣지 마세요. .gitignore 포함. Secret 업로드 성공 후 안전한 비공개 장소로 이동하거나 삭제하세요. 만약 공개한 적 있다면 즉시 Google 앱 권한을 취소하고 비밀번호/세션 비밀을 교체하세요.
 4. [docs/config.js](docs/config.js)에서 `window.TEAM_DRIVE_API`의 빈 따옴표 안에 본인이 배포한 Worker의 HTTPS 주소만 넣고 `main`에 반영하세요. 경로, 쿼리, 인증 정보는 넣지 마세요.
@@ -57,8 +57,8 @@ npx wrangler secret bulk team.secret.json
 ## 3. GitHub Pages 배포
 
 1. 저장소의 **Settings → Pages → Build and deployment**에서 **Deploy from a branch → main → /docs**를 선택하고 저장합니다. 이미 설정되어 있다면 변경할 필요가 없습니다.
-2. [배포 기록](https://github.com/shironeharu/team-drive/actions)에서 성공을 확인한 다음 [웹사이트](https://shironeharu.github.io/team-drive/)를 엽니다. 준비 중 안내가 계속 나오면 `docs/config.js`의 주소와 Worker Secrets, `ALLOWED_ORIGIN`을 확인하세요.
-3. GitHub Pages에 올린 화면은 누구나 열 수 있습니다. [GitHub의 Pages 사용 지침](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits)에 따라 실제 비밀번호를 다루는 운영 화면에는 전용 호스팅을 권장합니다. 도메인을 변경하면 Worker의 `ALLOWED_ORIGIN`도 변경하세요.
+2. [배포 기록](https://github.com/shironeharu/team-drive/actions)에서 성공을 확인한 다음 [웹사이트](https://shironeharu.github.io/team-drive/)를 엽니다. 준비 중 안내가 계속 나오면 `docs/config.js`의 주소를 확인하세요. Worker에서 연결 오류가 표시되면 Secrets 등록 상태를 확인하세요.
+3. GitHub Pages에 올린 화면은 누구나 열 수 있습니다. [GitHub의 Pages 사용 지침](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits)에 따라 GitHub Pages에는 비밀번호 입력란이 없습니다. 링크로 이동한 뒤 본인이 배포한 Worker 주소를 확인하고 로그인하세요.
 4. 로그인에는 설정 도구가 생성한 전용 공용 비밀번호를 사용합니다. Google 계정 비밀번호를 입력하지 마세요.
 
 > 공개 저장소에 인증용 JSON, 비밀번호, 토큰, 개인 파일을 올리지 마세요. GitHub 웹 업로드는 `.gitignore`로 자동 필터링되지 않습니다.
@@ -100,8 +100,9 @@ Google OAuth가 만료되면 동일 프로젝트의 데스크톱 클라이언트
 
 ## 구조
 
-- docs/ : GitHub Pages 정적 사이트
-- worker/ : Cloudflare Worker API, 배포 설정
+- docs/ — GitHub Pages 접속 안내
+- worker/ — Cloudflare Worker API와 배포 설정
+- worker/public/ — 로그인과 파일 관리 화면
 - tools/ : 로컬 OAuth 준비 도구
 - tests/ : 모의 API 테스트
 

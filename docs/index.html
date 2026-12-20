@@ -2,64 +2,20 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src https:; object-src 'none'; base-uri 'none'; form-action 'none'"><meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"><meta name="color-scheme" content="dark">
 <title>Team Drive</title><link rel="stylesheet" href="./style.css">
 </head>
 <body>
 <section id="login" class="login">
   <div id="setup" class="login-card setup-card" role="status">
     <div class="brand"><span class="mark">T</span><span>Team Drive</span></div>
-    <h1>팀 드라이브 준비 중</h1>
+    <h1 id="title">팀 드라이브 준비 중</h1>
     <p id="setupMessage">아직 저장소를 연결하지 않았어요.<br>연결이 끝나면 이곳에서 로그인할 수 있어요.</p>
-    <button type="button" class="secondary" id="retrySetup" hidden>다시 확인</button>
-    <noscript>로그인하려면 자바스크립트를 켜 주세요.</noscript>
+    <a id="launch" rel="noreferrer noopener" hidden>팀 드라이브 열기 →</a>
+    <noscript>접속하려면 자바스크립트를 켜 주세요.</noscript>
   </div>
-  <form id="loginForm" class="login-card" hidden>
-    <div class="brand"><span class="mark">T</span><span>Team Drive</span></div>
-    <h1>팀 드라이브에 접속</h1><p>공용 비밀번호를 입력하세요.</p>
-    <label for="password">비밀번호</label>
-    <input id="password" type="password" autocomplete="current-password" required disabled placeholder="공용 비밀번호">
-    <button class="primary" id="loginBtn" type="submit">접속하기 →</button>
-    <p id="loginError" class="error" role="alert"></p>
-  </form>
 </section>
-<div id="app" class="shell" hidden>
-  <aside>
-    <div class="brand"><span class="mark">T</span><span>Team Drive</span></div>
-    <nav><button class="nav active" id="goHome">▣ <span>팀 파일</span></button></nav>
-    <div class="sidebar-bottom">
-      <div class="quota">
-        <div class="muted">Google Drive 전체 저장 공간</div>
-        <strong id="quotaText">확인 중</strong>
-        <div class="meter"><div id="quotaBar"></div></div>
-        <small id="quotaFree">개인 파일 포함</small>
-      </div>
-      <button id="logout" class="nav">↪ <span>로그아웃</span></button>
-    </div>
-  </aside>
-  <main>
-    <header><div><div class="eyebrow">공용 저장소</div><h1>팀 파일</h1></div><button class="secondary" id="refresh" title="새로고침">↻ 새로고침</button></header>
-    <div class="toolbar">
-      <button class="primary" id="upload">↑ 파일 업로드</button>
-      <button class="secondary" id="newFolder">＋ 새 폴더</button>
-      <div class="search"><span>⌕</span><input id="search" placeholder="현재 폴더에서 검색" aria-label="파일 검색"></div>
-    </div>
-    <input id="fileInput" type="file" multiple hidden>
-    <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="파일 선택">
-      <div class="drop-icon">↑</div><div><strong>파일을 이곳에 끌어다 놓으세요</strong><div class="muted">여러 파일 선택 · 대용량 분할 업로드</div></div><span class="drop-hint">파일 선택 →</span>
-    </div>
-    <div class="filebox">
-      <div class="filehead"><div id="breadcrumbs" class="breadcrumbs"></div><span id="count" class="muted"></span></div>
-      <div id="selection" class="selection" hidden><span id="selectedCount"></span><button id="downloadSelected">선택 다운로드</button><button id="deleteSelected" class="danger-text">선택 삭제</button></div>
-      <div class="tablewrap"><table><thead><tr><th class="check"><input id="selectAll" type="checkbox" aria-label="전체 선택"></th><th>이름</th><th class="sizecol">크기</th><th class="datecol">수정일</th><th class="actions">작업</th></tr></thead><tbody id="rows"></tbody></table></div>
-      <div id="empty" class="empty" hidden></div>
-      <button id="more" class="secondary more" hidden>더 보기</button>
-    </div>
-    <section id="transfers" class="transfers" hidden><div class="transferhead"><h2>파일 전송</h2><button id="clearDone">완료된 항목 지우기</button></div><div id="jobs"></div></section>
-  </main>
-</div>
-<div id="toast" role="status" class="toast" hidden></div>
-<dialog id="folderDialog"><form id="folderForm"><h2>새 폴더</h2><label for="folderName">폴더 이름</label><input id="folderName" required maxlength="255" placeholder="새 폴더"><div class="dialogbuttons"><button type="button" id="cancelFolder" class="secondary">취소</button><button type="submit" class="primary">만들기</button></div></form></dialog>
-<script src="./config.js" defer></script><script src="./app.js" defer></script>
+<script src="./config.js" defer></script>
+<script src="./app.js" defer></script>
 </body>
 </html>

@@ -167,11 +167,31 @@ async function route(req,env){
   }
   fail(404,'존재하지 않는 요청입니다.');
 }
+function protectedResponse(res) {
+  const headers = new Headers(res.headers);
+  headers.set('Cache-Control', 'no-store');
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('X-Frame-Options', 'DENY');
+  headers.set('Referrer-Policy', 'no-referrer');
+  headers.set('Content-Security-Policy', "default-src 'self'; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'");
+  return new Response(res.body, {status:res.status, headers});
+}
+
 export default {async fetch(req,env){
-  const origin=req.headers.get('Origin');
-  const headers={'Access-Control-Allow-Origin':env.ALLOWED_ORIGIN||'null','Access-Control-Allow-Methods':'GET, POST, PUT, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type, X-Upload-Token, X-Offset','Access-Control-Max-Age':'600','Vary':'Origin','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
-  const cors=r=>{const h=new Headers(r.headers);for(const [k,v] of Object.entries(headers))h.set(k,v);return new Response(r.body,{status:r.status,headers:h})};
-  if(origin&&origin!==env.ALLOWED_ORIGIN)return json({error:'허용되지 않은 사이트입니다.'},403);
-  if(req.method==='OPTIONS')return cors(new Response(null,{status:204}));
-  try{return cors(await route(req,env))}catch(e){return cors(json({error:e instanceof Fail?e.message:'서버 오류 또는 네트워크 연결 실패'},e instanceof Fail?e.status:502))}
+  const url = new URL(req.url);
+  const origin = req.headers.get('Origin');
+  const validHost = env.PUBLIC_ORIGIN ? url.origin === env.PUBLIC_ORIGIN :
+    /^https:\/\/team-drive\.[a-z0-9-]+\.workers\.dev$/.test(url.origin);
+  if (!validHost || (origin !== null && origin !== url.origin)) {
+    return protectedResponse(json({error:'허용되지 않은 사이트입니다.'},403));
+  }
+  try {
+    if (!url.pathname.startsWith('/api/')) {
+      if (!['GET','HEAD'].includes(req.method)) return protectedResponse(json({error:'지원하지 않는 요청입니다.'},405));
+      return protectedResponse(await env.ASSETS.fetch(req));
+    }
+    return protectedResponse(await route(req,env));
+  } catch(e) {
+    return protectedResponse(json({error:e instanceof Fail ? e.message : '서버 오류 또는 네트워크 연결 실패'}, e instanceof Fail ? e.status : 502));
+  }
 }};
