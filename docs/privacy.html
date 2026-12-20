@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="color-scheme" content="dark">
+<title>개인정보 처리방침 · Team Drive</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main class="policy">
+  <a class="brand" href="./"><span class="mark" aria-hidden="true">T</span>Team Drive</a>
+  <h1>개인정보 처리방침</h1>
+  <p>Team Drive는 두 사람이 임시로 파일을 공유하는 공간입니다. <strong>공용 비밀번호를 아는 사람은 누구나</strong> 팀 파일을 보고 올리거나 내려받고 휴지통으로 옮길 수 있습니다. 비밀번호와 다운로드 링크는 다른 사람에게 전달하지 마세요.</p>
+
+  <h2>Google Drive에서 사용하는 정보</h2>
+  <p>저장소 소유자가 승인한 <code>drive.file</code> 권한으로 앱이 만든 <code>TEAM_STORAGE</code> 폴더와 그 안의 앱 파일을 관리합니다. 파일 전송과 목록 표시, 폴더 확인에 파일 내용, 이름, 유형, 크기, 수정 시간, 파일 및 상위 폴더 식별자, 휴지통 상태를 사용합니다.</p>
+  <p>남은 공간을 계산하기 위해 Google 계정 전체의 저장 용량과 사용량을 조회해 두 사용자에게 보여 줍니다. 이 수치에는 개인 파일도 포함되지만 팀 폴더 밖의 파일 목록과 내용은 공유하지 않습니다.</p>
+
+  <h2>전송과 보관</h2>
+  <p>GitHub Pages는 접속 안내를 제공합니다. Cloudflare Worker가 비밀번호를 확인하고 브라우저와 Google Drive 사이에서 파일과 요청을 전달합니다. 파일은 소유자의 Google Drive에 보관하며 별도 파일 사본을 Worker에 저장하지 않습니다. Google 인증 정보와 공용 비밀번호는 운영자가 교체하거나 삭제할 때까지 Cloudflare의 암호화된 비밀값으로 보관합니다.</p>
+  <p>Team Drive는 Google API에서 받은 정보를 사용하거나 다른 앱에 전송할 때 <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noreferrer">Google API 서비스 사용자 데이터 정책</a>과 그 안의 제한적 사용(Limited Use) 요건을 준수합니다. 이 정보를 광고에 사용하거나 판매하지 않습니다.</p>
+
+  <p>네 자리 PIN을 쓰는 경우 반복 시도를 제한하기 위해 접속 IP와 서버 비밀값으로 만든 식별자를 사용합니다. Cloudflare 지역 캐시에 로그인 실패 횟수와 만료 시각을 최대 10분간 보관합니다. 이 기록에는 원본 IP나 입력한 PIN을 저장하지 않습니다.</p>
+
+  <h2>브라우저에 남는 정보</h2>
+  <p>로그인 정보는 브라우저 탭에 세션 토큰으로 저장하며 최대 12시간 유효합니다. 로그아웃하면 탭에서 토큰이 지워집니다. 이미 발급된 다운로드 링크는 최대 1시간 사용할 수 있습니다.</p>
+  <p>중단한 업로드를 재개할 수 있도록 파일 정보와 일부 내용으로 계산한 식별값, 암호화된 업로드 토큰, 진행 위치와 저장 시각을 브라우저에 보관합니다. 업로드를 완료하거나 작업을 제거하면 해당 기록을 지웁니다. 마지막 저장 후 6일 이상 지난 기록은 앱을 다시 열 때 정리합니다. 브라우저의 사이트 데이터를 지워도 이 정보를 삭제할 수 있습니다.</p>
+
+  <h2>파일 삭제와 연결 해제</h2>
+  <p>업로드한 파일은 서비스 종료 후에도 직접 삭제할 때까지 Google Drive에 남습니다. 앱에서 삭제하면 소유자의 Drive 휴지통으로 이동합니다. 소유자는 휴지통에서 해당 파일을 영구 삭제하고 <a href="https://myaccount.google.com/connections" rel="noreferrer">Google 계정 연결 관리</a>에서 Team Drive의 권한을 철회할 수 있습니다. 연결을 해제해도 파일은 그대로 남습니다.</p>
+  <p>정보 확인이나 파일 삭제, 접근 차단을 요청하려면 공용 비밀번호를 전달한 사람에게 연락해 주세요.</p>
+  <footer><a href="./">접속 안내로 돌아가기</a></footer>
+</main>
+</body>
+</html>

@@ -34,6 +34,42 @@ globalThis.fetch=async (url,opts={})=>{
  return rows[id]?resp(rows[id]):resp({},404);
 };
 let token;
+test('PIN mode limits failed logins, closes if protection is unavailable and expires sessions on rotation',async t=>{
+ const entries=new Map(),pinEnv={...env,TEAM_PASSWORD:'0184'};
+ const login=(password,ip='192.0.2.1')=>worker.fetch(new Request(env.PUBLIC_ORIGIN+'/api/login',{
+   method:'POST',headers:{Origin:env.PUBLIC_ORIGIN,'CF-Connecting-IP':ip},body:JSON.stringify({password})
+ }),pinEnv);
+ const ready=value=>worker.fetch(new Request(env.PUBLIC_ORIGIN+'/api/ready'),{...env,TEAM_PASSWORD:value});
+ for(const value of ['123','abcd','12 3','12345','0199\n',1234])assert.equal((await ready(value)).status,503);
+ assert.equal((await ready(pinEnv.TEAM_PASSWORD)).status,200);
+ const original=globalThis.caches;
+ t.after(()=>{if(original===undefined)delete globalThis.caches;else globalThis.caches=original});
+ globalThis.caches=undefined;
+ assert.equal((await login(pinEnv.TEAM_PASSWORD)).status,503);
+ globalThis.caches={default:{
+   async match(key){return entries.get(key.url)?.clone()},
+   async put(key,r){entries.set(key.url,r)}
+ }};
+ const ok=await login(pinEnv.TEAM_PASSWORD);
+ assert.equal(ok.status,200);
+ const session=(await ok.json()).token;
+ const list=password=>worker.fetch(new Request(env.PUBLIC_ORIGIN+'/api/list',{headers:{Authorization:'Bearer '+session}}),{...pinEnv,TEAM_PASSWORD:password});
+ assert.equal((await list(pinEnv.TEAM_PASSWORD)).status,200);
+ assert.equal((await list('0934')).status,401);
+ for(let i=0;i<3;i++)assert.equal((await login('9999')).status,401);
+ const limited=await login(pinEnv.TEAM_PASSWORD);
+ assert.equal(limited.status,429);
+ assert.ok(Number(limited.headers.get('Retry-After'))>0);
+ assert.equal((await login(pinEnv.TEAM_PASSWORD,'192.0.2.2')).status,200);
+ for(let i=0;i<9;i++)assert.equal((await login('9999','192.0.2.'+(i+3))).status,401);
+ assert.equal((await login(pinEnv.TEAM_PASSWORD,'192.0.2.90')).status,429);
+ for(const [key,r] of entries){
+   assert.ok(!key.includes('192.0.2.'));
+   assert.deepEqual(Object.keys(await r.clone().json()).sort(),['count','until']);
+   entries.set(key,new Response(JSON.stringify({count:14,until:0})));
+ }
+ assert.equal((await login(pinEnv.TEAM_PASSWORD)).status,200);
+});
 test('GitHub Pages is a launch link only and ignores unsafe endpoints',()=>{
  const html=readFileSync(new URL('../docs/index.html',import.meta.url),'utf8');
  assert.doesNotMatch(html,/<(?:form|input)\b/i);

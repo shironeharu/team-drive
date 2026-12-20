@@ -67,7 +67,9 @@ npx wrangler secret bulk team.secret.json
 1. 저장소의 **Settings → Pages → Build and deployment**에서 **Deploy from a branch → main → /docs**를 선택하고 저장합니다. 이미 설정되어 있다면 변경할 필요가 없습니다.
 2. [배포 기록](https://github.com/shironeharu/team-drive/actions)에서 성공을 확인한 다음 [웹사이트](https://shironeharu.github.io/team-drive/)를 엽니다. 준비 중 안내가 계속 나오면 `docs/config.js`의 주소를 확인하세요. Worker에서 연결 오류가 표시되면 Secrets 등록 상태를 확인하세요.
 3. GitHub Pages에 올린 화면은 누구나 열 수 있습니다. [GitHub의 Pages 사용 지침](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits)에 따라 GitHub Pages에는 비밀번호 입력란이 없습니다. 링크로 이동한 뒤 본인이 배포한 Worker 주소를 확인하고 로그인하세요.
-4. 로그인에는 설정 도구가 생성한 전용 공용 비밀번호를 사용합니다. Google 계정 비밀번호를 입력하지 마세요.
+4. 로그인에는 두 사람만 아는 전용 공용 비밀번호를 사용합니다. Google 계정 비밀번호를 입력하지 마세요. 서버는 16자 이상 비밀번호 또는 숫자 네 자리 PIN을 지원합니다. 파일 보호를 위해 설정 도구가 생성하는 긴 무작위 비밀번호를 권장합니다.
+
+짧은 PIN은 추측하기 쉽습니다. PIN 모드에서는 Cloudflare 접속 지점별로 10분 동안 같은 IP에서 3회 또는 해당 지점 전체에서 12회 실패하면 남은 시간 동안 로그인 시도를 제한합니다. 캐시 만료와 동시 요청, 접속 지점 변경으로 실제 횟수는 달라질 수 있습니다. IP 정보나 캐시 기능이 없으면 PIN 로그인을 거부합니다. 비밀번호를 아는 사람은 누구나 접속할 수 있습니다.
 
 > 공개 저장소에 인증용 JSON, 비밀번호, 토큰, 개인 파일을 올리지 마세요. GitHub 웹 업로드는 `.gitignore`로 자동 필터링되지 않습니다.
 
@@ -96,7 +98,7 @@ npx wrangler secret bulk team.secret.json
 Google OAuth가 만료되면 동일 프로젝트의 데스크톱 클라이언트로 다시 승인하세요. 기본 drive.file 모드에서 기존 앱 생성 폴더와 동일 client/project를 유지하고 Google OAuth 토큰 갱신 시 ROOT_FOLDER_ID는 바꾸지 않습니다. 간단하게 로컬 설정 도구를 수정하지 않고 재발급하려면 아래 절차를 사용합니다:
 - 기존 폴더를 그대로 유지하려면 프로젝트 루트에서 `python tools/setup_google.py oauth-client.json --refresh-only` 실행. 기존에 전체 Drive 범위를 사용한 경우에는 같은 `--existing-folder-id` 옵션도 함께 지정합니다. 동일한 Google 계정 및 OAuth 클라이언트를 사용하세요.
 - Worker 디렉터리에서 `npx wrangler secret bulk refresh.secret.json` 실행 후 생성된 토큰 파일 삭제.
-- 비밀번호 변경에는 `npx wrangler secret put TEAM_PASSWORD` 사용. 기존 세션까지 즉시 무효화하려면 `npx wrangler secret put SESSION_SECRET`도 긴 무작위 값으로 변경합니다. 진행 중 업로드/다운로드 티켓도 무효화됩니다.
+- Cloudflare의 `TEAM_PASSWORD` Secret을 편집하거나 `npx wrangler secret put TEAM_PASSWORD`로 공용 비밀번호를 변경하세요. 비밀번호 또는 `SESSION_SECRET`이 바뀌면 기존 로그인과 업로드·다운로드 티켓이 모두 만료됩니다. 이전 값을 재사용하지 마세요.
 
 ## 7. 사용 종료
 

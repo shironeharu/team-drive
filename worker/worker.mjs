@@ -10,7 +10,8 @@ const fail = (s,m)=>{throw new Fail(s,m)};
 const json = (data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8'}});
 const b64 = a=>btoa(String.fromCharCode(...a)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const unb64 = s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
-async function key(env){return crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',enc.encode(env.SESSION_SECRET)),'AES-GCM',false,['encrypt','decrypt'])}
+// Rotate all tickets with either secret. The high-entropy session secret is always required.
+async function key(env){return crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',enc.encode(JSON.stringify([env.SESSION_SECRET,env.TEAM_PASSWORD]))),'AES-GCM',false,['encrypt','decrypt'])}
 async function seal(env,obj){
   const iv=crypto.getRandomValues(new Uint8Array(12));
   const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},await key(env),enc.encode(JSON.stringify(obj)));
@@ -30,6 +31,46 @@ async function eq(a,b){
   const x=new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(a)));
   const y=new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(b)));
   let diff=0; for(let i=0;i<x.length;i++)diff|=x[i]^y[i];return diff===0;
+}
+const isPin = value => typeof value === 'string' && /^[0-9]{4}$/.test(value);
+const guardWindow = 600;
+let checkingPin = false;
+function waitForLogin(seconds) {
+  const r = json({error:`접속 시도가 많아요. ${seconds}초 후 다시 시도하세요.`},429);
+  r.headers.set('Retry-After', String(seconds));
+  return r;
+}
+// Only failed PIN attempts go into the local Cloudflare cache. Never cache a credential or raw IP.
+// Counters are approximate across isolates and do not span Cloudflare locations.
+async function checkPin(req,env,password) {
+  if (checkingPin) return waitForLogin(2);
+  const ip = req.headers.get('CF-Connecting-IP');
+  const cache = globalThis.caches?.default;
+  if (!ip || !cache) fail(503,'로그인 보호 기능을 사용할 수 없습니다.');
+  checkingPin = true;
+  try {
+    const now = Math.floor(Date.now()/1000);
+    const groups = await Promise.all([[ip,3],['all',12]].map(async ([name,limit])=>{
+      const hash = await crypto.subtle.digest('SHA-256',enc.encode(JSON.stringify([env.SESSION_SECRET,'login',name])));
+      const k = new Request(new URL('/.login-guard/'+b64(new Uint8Array(hash)),req.url));
+      const saved = await cache.match(k);
+      const prev = saved ? await saved.json() : null;
+      const record = prev?.until > now ? prev : {count:0,until:now+guardWindow};
+      return {k,limit,record};
+    }));
+    const wait = Math.max(0,...groups.map(({limit,record})=>record.count>=limit ? record.until-now : 0));
+    if (wait) return waitForLogin(wait);
+    if (isPin(password) && await eq(password,env.TEAM_PASSWORD)) return null;
+    await Promise.all(groups.map(({k,record})=>{
+      record.count++;
+      return cache.put(k,new Response(JSON.stringify(record),{headers:{'Cache-Control':'public, max-age='+(record.until-now)}}));
+    }));
+    return json({error:'비밀번호가 올바르지 않습니다.'},401);
+  } catch {
+    return json({error:'로그인 보호 기능을 확인할 수 없습니다. 잠시 후 다시 시도하세요.'},503);
+  } finally {
+    checkingPin = false;
+  }
 }
 function id(v){if(typeof v!=='string'||!/^[a-zA-Z0-9_-]{1,200}$/.test(v))fail(400,'잘못된 파일 ID');return v}
 function name(v){if(typeof v!=='string'||!v.trim()||v.length>255||/[\x00-\x1f\x7f]/.test(v))fail(400,'잘못된 파일 이름');return v}
@@ -93,13 +134,17 @@ const postJSON=(method,b)=>({method,headers:{'Content-Type':'application/json'},
 function native(m){return m.mimeType?.startsWith('application/vnd.google-apps.')}
 async function route(req,env){
   const u=new URL(req.url), p=u.pathname.replace(/\/$/,'')||'/', method=req.method;
-  if(!env.SESSION_SECRET||env.SESSION_SECRET.length<32||!env.TEAM_PASSWORD||env.TEAM_PASSWORD.length<16||
+  if(!env.SESSION_SECRET||env.SESSION_SECRET.length<32||typeof env.TEAM_PASSWORD!=='string'||(!isPin(env.TEAM_PASSWORD)&&env.TEAM_PASSWORD.length<16)||
      !env.ROOT_FOLDER_ID||!env.GOOGLE_CLIENT_ID||!env.GOOGLE_CLIENT_SECRET||!env.GOOGLE_REFRESH_TOKEN)
     fail(503,'서버 설정이 완료되지 않았습니다.');
   // Public readiness check. Never return credentials or call Drive anonymously.
   if(p==='/api/ready'&&method==='GET')return json({ready:true});
   if(p==='/api/login'&&method==='POST'){
-    const b=await body(req);if(typeof b.password!=='string'||b.password.length>1024||!await eq(b.password,env.TEAM_PASSWORD))fail(401,'비밀번호가 올바르지 않습니다.');
+    const b=await body(req);
+    if(isPin(env.TEAM_PASSWORD)){
+      const denied=await checkPin(req,env,b?.password);
+      if(denied)return denied;
+    } else if(typeof b?.password!=='string'||b.password.length>1024||!await eq(b.password,env.TEAM_PASSWORD))fail(401,'비밀번호가 올바르지 않습니다.');
     const exp=Date.now()+12*3600000;
     return json({token:await seal(env,{kind:'session',root:env.ROOT_FOLDER_ID,exp}),expiresAt:exp});
   }

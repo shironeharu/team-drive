@@ -6,3 +6,13 @@
 #launch{display:block;margin-top:12px;padding:13px 16px;border-radius:10px;background:var(--accent);color:#101a31;text-decoration:none;text-align:center;font-weight:750}
 #launch:hover{background:#a7bfff}
 #launch:focus-visible{outline:3px solid #dae6ff;outline-offset:3px}
+.privacy-link{margin-top:6px;text-align:center;font-size:13px}
+.privacy-link a,.policy a{color:#bacbf3;text-underline-offset:4px}
+.privacy-link a:hover,.policy a:hover{color:#fff}
+.privacy-link a:focus-visible,.policy a:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
+.policy{max-width:720px;margin:auto;padding:clamp(24px,6vw,56px) 22px;line-height:1.8;word-break:keep-all;overflow-wrap:anywhere}
+.policy .brand{text-decoration:none;color:inherit}
+.policy h1{font-size:clamp(24px,5vw,30px);margin:28px 0 12px}
+.policy h2{font-size:18px;margin:26px 0 6px}
+.policy p{font-size:15px;margin:8px 0;color:#c6cedd}
+.policy footer{margin-top:28px;padding-top:16px;border-top:1px solid var(--line);font-size:14px}
